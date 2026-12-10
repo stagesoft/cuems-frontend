@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: 2026 Stagelab Coop SCCL
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileContributor: Ion Reguera <ion@stagelab.coop>
+#
+# Single-page fallback of the CUEMS web UI (package cuems-frontend): a deep
+# link (a refreshed or bookmarked Angular route) is answered with index.html.
+# Same rules as the file that was placed by hand on every controller.
+#angular routes
+RewriteEngine On
+
+RewriteRule ^index\.html$ - [L]
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule . index.html [L]
+
+FallbackResource /index.html

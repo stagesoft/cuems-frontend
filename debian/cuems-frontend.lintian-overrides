@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: 2026 Stagelab Coop SCCL
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileContributor: Ion Reguera <ion@stagelab.coop>
+#
+# /var/www is the DocumentRoot of cuems-common's cuems-ui virtual host, on
+# every controller in the field. Ion decided on 2026-12-10 (1amfwm7n9n5) that
+# the package installs there and the virtual host does not change.
+cuems-frontend: dir-or-file-in-var-www [var/www/*]
+# Not a Debian archive upload: nothing to close.
+cuems-frontend: initial-upload-closes-no-bugs

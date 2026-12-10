@@ -1,0 +1,28 @@
+# SPDX-FileCopyrightText: 2026 Stagelab Coop SCCL
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileContributor: Ion Reguera <ion@stagelab.coop>
+Source: cuems-frontend
+Section: web
+Priority: optional
+Maintainer: Ion Reguera <ion@stagelab.coop>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.6.0
+Homepage: https://github.com/stagesoft/cuems-frontend
+Rules-Requires-Root: no
+
+Package: cuems-frontend
+Architecture: all
+Depends: ${misc:Depends},
+         apache2,
+         cuems-common (>= 1.3.0-25~)
+Description: CUEMS web UI (FormitGo authoring interface)
+ The browser interface of a CUEMS controller: project and cue editing,
+ the media library and show control. An Angular single-page application,
+ built from cuems-frontend and installed as static files in /var/www,
+ the DocumentRoot of the cuems-ui virtual host that cuems-common provides.
+ .
+ The package also carries /var/www/.htaccess, the single-page fallback that
+ sends a deep link (a refreshed or bookmarked route) to index.html.
+ .
+ The bundle talks to cuems-editor and the controller engine through the
+ WebSocket proxies of the same virtual host (/ws, /upload, /realtime).

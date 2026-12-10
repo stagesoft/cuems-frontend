@@ -1,0 +1,18 @@
+cuems-frontend (0.1.0-1) bookworm; urgency=medium
+
+  * First package of the CUEMS web UI (1amfwm7n9n5; golden-image plan step
+    1.3c, D16): the production build of cuems-frontend main (bd086b3) in
+    /var/www, the DocumentRoot of cuems-common's cuems-ui virtual host,
+    which this package does not change.
+  * /var/www/.htaccess, the single-page fallback (Angular rewrite and
+    FallbackResource /index.html), now comes from the package with the same
+    rules as the file that was placed by hand (1amfwm7n9n5).
+  * The build refuses an app-config.json that points the UI at a fixed
+    controller: the packaged UI always derives it from the page (1amfwm7n9n5).
+  * UPGRADE NOTE: on a box where the UI was copied by hand, the package
+    replaces index.html, .htaccess and the assets, but the older hashed
+    bundles (main-*.js, chunk-*.js, polyfills-*.js, styles-*.css) stay in
+    /var/www: they are harmless, as index.html no longer loads them, and may
+    be deleted by hand. Keep a tar of /var/www before the first install.
+
+ -- Ion Reguera <ion@stagelab.coop>  Thu, 10 Dec 2026 11:56:37 +0100

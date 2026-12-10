@@ -1,0 +1,8 @@
+# What dpkg-buildpackage leaves in debian/: never committed.
+/.debhelper/
+/cuems-frontend/
+/files
+/*.substvars
+/*.debhelper.log
+/*.debhelper
+/debhelper-build-stamp

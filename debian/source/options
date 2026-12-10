@@ -1,0 +1,5 @@
+# The native source tarball carries the source, never what the build makes.
+tar-ignore = node_modules
+tar-ignore = dist
+tar-ignore = .angular
+tar-ignore = out-tsc

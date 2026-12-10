@@ -1,0 +1,49 @@
+#!/usr/bin/make -f
+# SPDX-FileCopyrightText: 2026 Stagelab Coop SCCL
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileContributor: Ion Reguera <ion@stagelab.coop>
+#
+# Built on the workstation with the Node on PATH (nvm). Debian 12's nodejs is
+# 18.19.0 and Angular 19 needs >= 18.19.1, so nodejs is not a Build-Depends.
+# npm ci needs the npm registry: the build is not offline.
+
+export DH_VERBOSE = 1
+export NG_CLI_ANALYTICS = false
+export CI = 1
+
+APPCONFIG = src/app/core/config/app-config.json
+DIST = dist/formitgo-tw
+WWW = debian/cuems-frontend/var/www
+
+%:
+	dh $@
+
+override_dh_auto_configure:
+	# app-config.json is not in git. Empty websocketBaseUrl = the UI derives the
+	# controller from the page it was served from, which a package must do.
+	# A developer's override (a remote controller) must never be packaged.
+	if [ -f $(APPCONFIG) ]; then \
+		node -e 'const c=require("./$(APPCONFIG)"); if ((c.websocketBaseUrl||"").trim()) { console.error("$(APPCONFIG) sets websocketBaseUrl=" + c.websocketBaseUrl + ": refusing to package it"); process.exit(1); }'; \
+	else \
+		cp $(APPCONFIG).example $(APPCONFIG); \
+	fi
+
+override_dh_auto_build:
+	node -e 'const [a,b,c]=process.versions.node.split(".").map(Number); if (a<18 || (a==18 && (b<19 || (b==19 && c<1)))) { console.error("Node " + process.versions.node + " is too old for Angular 19 (>= 18.19.1)"); process.exit(1); }'
+	npm ci --no-audit --no-fund
+	npx ng build --configuration production
+
+override_dh_auto_test:
+	# The Karma suite needs a browser; it runs on a rig, not in the build.
+
+override_dh_auto_install:
+	install -d $(WWW)
+	cp -r $(DIST)/browser/. $(WWW)/
+	install -m 0644 debian/htaccess $(WWW)/.htaccess
+
+override_dh_installdocs:
+	dh_installdocs $(DIST)/3rdpartylicenses.txt
+
+override_dh_auto_clean:
+	rm -rf dist .angular out-tsc
+	dh_auto_clean
