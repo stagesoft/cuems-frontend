@@ -1,3 +1,12 @@
+cuems-frontend (0.1.0-2) bookworm; urgency=medium
+
+  * Merge main into debian/bookworm (0.1.0-2, 1amfwm7peg9, PR #20): after a
+    browser refresh, or when the show page is opened by a direct link, the
+    title and the state come back, instead of an empty title and a banner
+    saying that another project is playing (1amfwm7peg9).
+
+ -- Ion Reguera <ion@stagelab.coop>  Fri, 18 Dec 2026 16:48:08 +0100
+
 cuems-frontend (0.1.0-1) bookworm; urgency=medium
 
   * First package of the CUEMS web UI (1amfwm7n9n5; golden-image plan step
