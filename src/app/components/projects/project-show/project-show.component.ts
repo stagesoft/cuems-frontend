@@ -94,6 +94,44 @@ export class ProjectShowComponent implements OnInit, OnDestroy {
     });
   });
 
+  /**
+   * After a browser refresh (or a direct link) the project can arrive before
+   * the project list, which holds its name and unix_name. Fill them in when
+   * the list comes, so the title is not left empty and the page can tell that
+   * the engine holds this very project.
+   *
+   * This never sends project_ready. It only settles the page when the engine
+   * already answers the question, i.e. it holds this project or a show is
+   * running; otherwise the decision stays open for the next projectLoaded.
+   */
+  private completeWhenListArrives = effect(() => {
+    const projects = this.projectsService.projects();
+    const loadedName = this.oscService.loadedProject().toLowerCase();
+    const running = this.oscService.running();
+    untracked(() => {
+      if (!this.project || projects.length === 0) return;
+      // Navigating: the project on screen is still the previous one.
+      if (this.project.uuid && this.project.uuid !== this.projectUuid) return;
+      this.fillFromList(this.project);
+      // "running" can arrive before the loaded project's name: wait for it.
+      if (!this.showDecisionPending || !this.project.unix_name || !loadedName) return;
+      const isOurs = loadedName === this.project.unix_name.toLowerCase();
+      if (!isOurs && !running) return;
+      this.showDecisionPending = false;
+      this.isCheckingEngine = false;
+      this.isProjectReady = isOurs;
+    });
+  });
+
+  /** Complete a loaded project with what only the project list knows. */
+  private fillFromList(project: any): void {
+    const listed: any = this.projectsService.projects().find(p => p.uuid === this.projectUuid);
+    if (!listed) return;
+    for (const key of ['uuid', 'name', 'unix_name', 'created', 'modified']) {
+      if (!project[key]) project[key] = listed[key];
+    }
+  }
+
   ngOnInit(): void {
     this.route.params.subscribe(params => {
       this.projectUuid = params['uuid'];
@@ -114,15 +152,7 @@ export class ProjectShowComponent implements OnInit, OnDestroy {
 
     this.projectLoadedSubscription = this.projectsService.projectLoaded.subscribe(projectData => {
       if (projectData) {
-        const basicProjectData = this.projectsService.projects().find(p => p.uuid === this.projectUuid);
-        if (basicProjectData) {
-          if (!projectData.uuid) projectData.uuid = basicProjectData.uuid;
-          if (!projectData.name) projectData.name = basicProjectData.name;
-          if (!projectData.unix_name) projectData.unix_name = basicProjectData.unix_name;
-          if (!projectData.created) projectData.created = basicProjectData.created;
-          if (!projectData.modified) projectData.modified = basicProjectData.modified;
-        }
-        
+        this.fillFromList(projectData);
         this.project = projectData;
 
         // Decide once per navigation. projectLoaded is shared: the mixers,
@@ -281,6 +311,9 @@ export class ProjectShowComponent implements OnInit, OnDestroy {
   get engineStatus() {
     if (this.isCheckingEngine) return 'checking';
     if (this.isEngineRunning && !this.project) return 'checking';
+    // Name not known yet: it cannot be compared with the engine's, so do not
+    // claim that another project is playing.
+    if (this.isEngineRunning && !this.project.unix_name && this.projectsService.projects().length === 0) return 'checking';
     if (this.isDifferentProjectRunning) return 'different-project';
     if (this.isEngineRunning) return 'running';
     if (this.engineError) return 'error';
