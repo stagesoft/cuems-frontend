@@ -95,8 +95,9 @@ export class ProjectShowComponent implements OnInit, OnDestroy {
   });
 
   /**
-   * Without the engine's state for this long, decide on what is known. Covers
-   * a /realtime channel that is down; normally the state comes at once.
+   * Without the engine's state for this long, and with the /realtime channel
+   * down, decide on what the editor's project_status said. With the channel
+   * up the state comes as it connects, so the page keeps waiting for it.
    */
   static readonly ENGINE_STATE_WAIT_MS = 3000;
   private engineStateWaitExpired = signal(false);
@@ -113,6 +114,8 @@ export class ProjectShowComponent implements OnInit, OnDestroy {
     this.oscService.loadedProject();
     this.oscService.running();
     this.oscService.loadStatusKnown();
+    this.oscService.isConnected();
+    this.projectsService.runningProjectUuid();
     this.workspace.showProject();
     this.engineStateWaitExpired();
     untracked(() => this.decide());
@@ -139,15 +142,25 @@ export class ProjectShowComponent implements OnInit, OnDestroy {
     this.fillFromList(this.project);
     if (!this.showDecisionPending || !this.project.name) return;
 
-    const waitedEnough = this.engineStateWaitExpired();
-    if (!this.oscService.loadStatusKnown() && !waitedEnough) return;
-    const running = this.oscService.running();
+    const known = this.oscService.loadStatusKnown();
+    const fallback = !known && this.engineStateWaitExpired() && !this.oscService.isConnected();
+    if (!known && !fallback) return;
     const loadedName = this.oscService.loadedProject().toLowerCase();
-    // "running" can arrive before the name of what is playing: wait for it.
-    if (running && !loadedName && !waitedEnough) return;
-
-    const ours = this.workspace.showProject()?.uuid === this.projectUuid ||
-      (!!loadedName && loadedName === this.project.unix_name?.toLowerCase());
+    const unixName = this.project.unix_name?.toLowerCase();
+    let running: boolean, ours: boolean;
+    if (known) {
+      running = this.oscService.running();
+      // "running" can arrive before the name of what is playing: wait for it.
+      if (running && !loadedName) return;
+      // The engine's own word, not the show slot: the slot can still hold this
+      // project after another tab loaded a different one.
+      ours = unixName ? loadedName === unixName : this.workspace.showProject()?.uuid === this.projectUuid;
+    } else {
+      // /realtime down: project_status (fresh on connect) is what is known;
+      // the slot mirrors it (AppComponent).
+      running = this.projectsService.runningProjectUuid() !== null;
+      ours = this.workspace.showProject()?.uuid === this.projectUuid;
+    }
     this.showDecisionPending = false;
     this.clearEngineStateTimer();
     if (running || ours) {
@@ -189,6 +202,10 @@ export class ProjectShowComponent implements OnInit, OnDestroy {
       this.engineStateTimer = setTimeout(() => {
         this.engineStateTimer = null;
         this.engineStateWaitExpired.set(true);
+        // Still no name: the list may predate this project. Ask once.
+        if (this.showDecisionPending && !this.projectsService.projects().some(p => p.uuid === this.projectUuid)) {
+          this.projectsService.getProjectList();
+        }
       }, ProjectShowComponent.ENGINE_STATE_WAIT_MS);
 
       if (this.projectsService.projects().length === 0) {

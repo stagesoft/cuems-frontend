@@ -23,14 +23,17 @@ describe('ProjectShowComponent: loading on open', () => {
   const OTHER = { uuid: 'u2', name: 'Other', unix_name: 'other' };
   const LOAD = { action: 'project_ready', value: 'u1' };
   let projects: any, osc: any, sent: any[], showProject: any, page: ProjectShowComponent, fixture: any;
+  let listRequests = 0;
 
   const setup = () => {
     sent = [];
     projects = {
       projects: signal<any[]>([]), projectLoaded: new EventEmitter<any>(),
-      getProjectList: () => {}, loadProject: () => {},
+      getProjectList: () => { listRequests++; }, loadProject: () => {},
+      runningProjectUuid: signal<string | null>(null),
     };
-    osc = { running: signal(false), loadedProject: signal(''), loadStatusKnown: signal(false) };
+    listRequests = 0;
+    osc = { running: signal(false), loadedProject: signal(''), loadStatusKnown: signal(false), isConnected: signal(false) };
     showProject = signal<any>(null);
     TestBed.configureTestingModule({
       imports: [ProjectShowComponent, TranslateModule.forRoot()],
@@ -55,7 +58,7 @@ describe('ProjectShowComponent: loading on open', () => {
   const settle = () => { TestBed.flushEffects(); fixture.detectChanges(); };
   /** What the engine sends a client as it connects: running, then load. */
   const engineSays = (running: boolean, loaded: string) => {
-    osc.running.set(running); osc.loadedProject.set(loaded); osc.loadStatusKnown.set(true); settle();
+    osc.isConnected.set(true); osc.running.set(running); osc.loadedProject.set(loaded); osc.loadStatusKnown.set(true); settle();
   };
   const project = () => { projects.projectLoaded.emit({ CueList: {} }); settle(); };
   const list = (...items: any[]) => { projects.projects.set(items); settle(); };
@@ -159,6 +162,25 @@ describe('ProjectShowComponent: loading on open', () => {
       expect(page.engineStatus).toBe('checking');
       expect(sent).toEqual([]);
     });
+
+    // F2 at the engineStatus line itself: decided (a show is running) with the
+    // name from the project data, but no unix_name to compare with the engine.
+    it('says "checking" after deciding when the unix_name is still unknown', () => {
+      engineSays(true, 'other');
+      list(OTHER);
+      projects.projectLoaded.emit({ CueList: {}, name: 'My Show' }); settle();
+      expect(page.isCheckingEngine).toBeFalse();
+      expect(page.engineStatus).toBe('checking');
+      expect(sent).toEqual([]);
+    });
+
+    it('believes the engine, not a show slot left on this project, and loads', () => {
+      showProject.set({ uuid: 'u1', name: 'My Show' });
+      engineSays(false, 'other');
+      project();
+      list(MINE, OTHER);
+      expect(sent).toEqual([LOAD]);
+    });
   });
 
   describe('without the engine state (realtime channel down)', () => {
@@ -171,6 +193,45 @@ describe('ProjectShowComponent: loading on open', () => {
       tick(ProjectShowComponent.ENGINE_STATE_WAIT_MS);
       settle();
       expect(sent).toEqual([LOAD]);
+      fixture.destroy();
+      discardPeriodicTasks();
+    }));
+
+    it('keeps waiting while /realtime is up but has not sent the state yet', fakeAsync(() => {
+      setup();
+      osc.isConnected.set(true);
+      project();
+      list(MINE, OTHER);
+      tick(ProjectShowComponent.ENGINE_STATE_WAIT_MS);
+      settle();
+      expect(sent).toEqual([]);
+      engineSays(false, '');
+      expect(sent).toEqual([LOAD]);
+      fixture.destroy();
+      discardPeriodicTasks();
+    }));
+
+    it('loads nothing when project_status says a show is running', fakeAsync(() => {
+      setup();
+      projects.runningProjectUuid.set('u2');
+      project();
+      list(MINE, OTHER);
+      tick(ProjectShowComponent.ENGINE_STATE_WAIT_MS);
+      settle();
+      expect(sent).toEqual([]);
+      fixture.destroy();
+      discardPeriodicTasks();
+    }));
+
+    it('asks for the list again when it still lacks this project after the wait', fakeAsync(() => {
+      setup();
+      list(OTHER);
+      project();
+      const before = listRequests;
+      tick(ProjectShowComponent.ENGINE_STATE_WAIT_MS);
+      settle();
+      expect(listRequests).toBe(before + 1);
+      expect(sent).toEqual([]);
       fixture.destroy();
       discardPeriodicTasks();
     }));
