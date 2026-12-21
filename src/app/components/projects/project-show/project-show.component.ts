@@ -95,33 +95,76 @@ export class ProjectShowComponent implements OnInit, OnDestroy {
   });
 
   /**
-   * After a browser refresh (or a direct link) the project can arrive before
-   * the project list, which holds its name and unix_name. Fill them in when
-   * the list comes, so the title is not left empty and the page can tell that
-   * the engine holds this very project.
-   *
-   * This never sends project_ready. It only settles the page when the engine
-   * already answers the question, i.e. it holds this project or a show is
-   * running; otherwise the decision stays open for the next projectLoaded.
+   * Without the engine's state for this long, decide on what is known. Covers
+   * a /realtime channel that is down; normally the state comes at once.
    */
-  private completeWhenListArrives = effect(() => {
-    const projects = this.projectsService.projects();
-    const loadedName = this.oscService.loadedProject().toLowerCase();
-    const running = this.oscService.running();
-    untracked(() => {
-      if (!this.project || projects.length === 0) return;
-      // Navigating: the project on screen is still the previous one.
-      if (this.project.uuid && this.project.uuid !== this.projectUuid) return;
-      this.fillFromList(this.project);
-      // "running" can arrive before the loaded project's name: wait for it.
-      if (!this.showDecisionPending || !this.project.unix_name || !loadedName) return;
-      const isOurs = loadedName === this.project.unix_name.toLowerCase();
-      if (!isOurs && !running) return;
-      this.showDecisionPending = false;
-      this.isCheckingEngine = false;
-      this.isProjectReady = isOurs;
-    });
+  static readonly ENGINE_STATE_WAIT_MS = 3000;
+  private engineStateWaitExpired = signal(false);
+  private engineStateTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /**
+   * Run the decision again whenever one of its inputs changes. After a
+   * browser refresh (or a direct link) the project, the project list (which
+   * holds its name) and the engine's state arrive in any order; whichever
+   * comes last completes the decision.
+   */
+  private decideOnChange = effect(() => {
+    this.projectsService.projects();
+    this.oscService.loadedProject();
+    this.oscService.running();
+    this.oscService.loadStatusKnown();
+    this.workspace.showProject();
+    this.engineStateWaitExpired();
+    untracked(() => this.decide());
   });
+
+  /**
+   * Decide, once per navigation, whether opening this page loads its project.
+   *
+   * Opening a project in show loads it (project_ready), also over another one
+   * loaded and stopped — the same with a browser refresh or a direct link as
+   * from the project list. Never while a show is running: that stays the
+   * "different project" state. Not when the engine already holds this
+   * project either: for the engine, project_ready is a full reload.
+   *
+   * It waits for the project's name (the project list) and for the engine's
+   * state, so the result never depends on the order the messages arrive in.
+   * projectLoaded is shared (the mixers, the show sequence and detached edit
+   * pages fire it too): once decided, nothing reopens the question.
+   */
+  private decide(): void {
+    if (!this.project || !this.projectUuid) return;
+    // Navigating: the project on screen is still the previous one.
+    if (this.project.uuid && this.project.uuid !== this.projectUuid) return;
+    this.fillFromList(this.project);
+    if (!this.showDecisionPending || !this.project.name) return;
+
+    const waitedEnough = this.engineStateWaitExpired();
+    if (!this.oscService.loadStatusKnown() && !waitedEnough) return;
+    const running = this.oscService.running();
+    const loadedName = this.oscService.loadedProject().toLowerCase();
+    // "running" can arrive before the name of what is playing: wait for it.
+    if (running && !loadedName && !waitedEnough) return;
+
+    const ours = this.workspace.showProject()?.uuid === this.projectUuid ||
+      (!!loadedName && loadedName === this.project.unix_name?.toLowerCase());
+    this.showDecisionPending = false;
+    this.clearEngineStateTimer();
+    if (running || ours) {
+      this.isCheckingEngine = false;
+      this.isProjectReady = ours;
+      return;
+    }
+    this.workspace.openInShow(this.projectUuid, this.project.name);
+    this.checkProjectReady();
+  }
+
+  private clearEngineStateTimer(): void {
+    if (this.engineStateTimer) {
+      clearTimeout(this.engineStateTimer);
+      this.engineStateTimer = null;
+    }
+  }
 
   /** Complete a loaded project with what only the project list knows. */
   private fillFromList(project: any): void {
@@ -139,40 +182,26 @@ export class ProjectShowComponent implements OnInit, OnDestroy {
       this.showDecisionPending = true;
       this.routeUuid.set(this.projectUuid);
       this.isProjectReady = false;
+      this.isCheckingEngine = true;
       this.engineError = null;
+      this.clearEngineStateTimer();
+      this.engineStateWaitExpired.set(false);
+      this.engineStateTimer = setTimeout(() => {
+        this.engineStateTimer = null;
+        this.engineStateWaitExpired.set(true);
+      }, ProjectShowComponent.ENGINE_STATE_WAIT_MS);
 
       if (this.projectsService.projects().length === 0) {
         this.projectsService.getProjectList();
       }
 
       this.projectsService.loadProject(this.projectUuid);
-      
-      //this.checkProjectReady();
     });
 
     this.projectLoadedSubscription = this.projectsService.projectLoaded.subscribe(projectData => {
       if (projectData) {
-        this.fillFromList(projectData);
         this.project = projectData;
-
-        // Decide once per navigation. projectLoaded is shared: the mixers,
-        // the show sequence and detached edit pages fire it too, and acting on
-        // those would reload this project over one loaded from another tab.
-        if (this.projectUuid && this.project.name && this.showDecisionPending) {
-          this.showDecisionPending = false;
-          // Opening a project in show loads it unless it is already the show
-          // project — also when another one sits loaded and stopped. Never
-          // while playing: that stays the "different project" state.
-          if (!this.oscService.running() && this.workspace.showProject()?.uuid !== this.projectUuid) {
-            this.workspace.openInShow(this.projectUuid, this.project.name);
-            this.checkProjectReady();
-          } else {
-            this.isCheckingEngine = false;
-            if (this.workspace.showProject()?.uuid === this.projectUuid) {
-              this.isProjectReady = true;
-            }
-          }
-        }        
+        this.decide();
       }
     });
 
@@ -180,6 +209,7 @@ export class ProjectShowComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.clearEngineStateTimer();
     this.workspace.loadedElsewhere.set(null);
     if (this.projectLoadedSubscription) {
       this.projectLoadedSubscription.unsubscribe();
@@ -312,8 +342,9 @@ export class ProjectShowComponent implements OnInit, OnDestroy {
     if (this.isCheckingEngine) return 'checking';
     if (this.isEngineRunning && !this.project) return 'checking';
     // Name not known yet: it cannot be compared with the engine's, so do not
-    // claim that another project is playing.
-    if (this.isEngineRunning && !this.project.unix_name && this.projectsService.projects().length === 0) return 'checking';
+    // claim that another project is playing. Also with a list already here
+    // that lacks this project (created or imported from another tab).
+    if (this.isEngineRunning && !this.project.unix_name) return 'checking';
     if (this.isDifferentProjectRunning) return 'different-project';
     if (this.isEngineRunning) return 'running';
     if (this.engineError) return 'error';

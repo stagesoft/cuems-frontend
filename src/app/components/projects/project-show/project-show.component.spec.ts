@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileContributor: Ion Reguera <ion@stagelab.coop>
 //
-// The show page after a browser refresh: the project may arrive before the
-// project list that holds its name. The page must end with its title and the
-// right state, and must not load anything by itself.
+// The show page decides once per navigation whether opening it loads its
+// project. After a browser refresh the project, the project list (which holds
+// its name) and the engine's state arrive in any order; the decision must be
+// the same in every order, and nothing fired later (the mixers and the show
+// sequence fire projectLoaded too) may reopen it.
 import { EventEmitter, NO_ERRORS_SCHEMA, signal } from '@angular/core';
-import { TestBed } from '@angular/core/testing';
+import { TestBed, fakeAsync, tick, discardPeriodicTasks } from '@angular/core/testing';
 import { ActivatedRoute, Router } from '@angular/router';
 import { TranslateModule } from '@ngx-translate/core';
 import { Subject, of } from 'rxjs';
@@ -16,18 +18,19 @@ import { OscService } from '../../../services/osc.service';
 import { WebsocketService } from '../../../services/websocket.service';
 import { ProjectWorkspaceService } from '../../../services/project-workspace.service';
 
-describe('ProjectShowComponent after a browser refresh', () => {
+describe('ProjectShowComponent: loading on open', () => {
   const MINE = { uuid: 'u1', name: 'My Show', unix_name: 'my-show' };
   const OTHER = { uuid: 'u2', name: 'Other', unix_name: 'other' };
+  const LOAD = { action: 'project_ready', value: 'u1' };
   let projects: any, osc: any, sent: any[], showProject: any, page: ProjectShowComponent, fixture: any;
 
-  beforeEach(() => {
+  const setup = () => {
     sent = [];
     projects = {
       projects: signal<any[]>([]), projectLoaded: new EventEmitter<any>(),
       getProjectList: () => {}, loadProject: () => {},
     };
-    osc = { running: signal(false), loadedProject: signal('') };
+    osc = { running: signal(false), loadedProject: signal(''), loadStatusKnown: signal(false) };
     showProject = signal<any>(null);
     TestBed.configureTestingModule({
       imports: [ProjectShowComponent, TranslateModule.forRoot()],
@@ -47,63 +50,142 @@ describe('ProjectShowComponent after a browser refresh', () => {
     fixture = TestBed.createComponent(ProjectShowComponent);
     page = fixture.componentInstance;
     fixture.detectChanges();
-  });
+  };
 
   const settle = () => { TestBed.flushEffects(); fixture.detectChanges(); };
+  /** What the engine sends a client as it connects: running, then load. */
+  const engineSays = (running: boolean, loaded: string) => {
+    osc.running.set(running); osc.loadedProject.set(loaded); osc.loadStatusKnown.set(true); settle();
+  };
+  const project = () => { projects.projectLoaded.emit({ CueList: {} }); settle(); };
+  const list = (...items: any[]) => { projects.projects.set(items); settle(); };
 
-  it('never claims another project is playing before it knows its own name', () => {
-    osc.running.set(true); osc.loadedProject.set('my-show');
-    projects.projectLoaded.emit({ CueList: {} }); settle();
-    expect(page.engineStatus).toBe('checking');
+  describe('with the engine answering', () => {
+    beforeEach(setup);
+    afterEach(() => fixture.destroy());
+
+    it('never claims another project is playing before it knows its own name', () => {
+      engineSays(true, 'my-show');
+      project();
+      expect(page.engineStatus).toBe('checking');
+    });
+
+    it('fills the title and shows "running" when the list arrives last', () => {
+      engineSays(true, 'my-show');
+      project();
+      list(MINE, OTHER);
+      expect(page.project.name).toBe('My Show');
+      expect(page.engineStatus).toBe('running');
+      expect(sent).toEqual([]);
+    });
+
+    it('is ready after STOP when "running" arrived before the loaded project', () => {
+      osc.running.set(true); settle();
+      project();
+      list(MINE, OTHER);
+      engineSays(true, 'my-show');
+      expect(page.engineStatus).toBe('running');
+      osc.running.set(false); settle();
+      expect(page.engineStatus).toBe('ready');
+      expect(sent).toEqual([]);
+    });
+
+    it('still says so when another project really is playing, and loads nothing', () => {
+      engineSays(true, 'other');
+      project();
+      list(MINE, OTHER);
+      expect(page.engineStatus).toBe('different-project');
+      expect(page.isProjectReady).toBeFalse();
+      expect(sent).toEqual([]);
+    });
+
+    it('does not reload this project when the engine already holds it stopped', () => {
+      project();
+      list(MINE, OTHER);
+      engineSays(false, 'my-show');
+      expect(page.engineStatus).toBe('ready');
+      expect(sent).toEqual([]);
+    });
+
+    it('waits for the engine before deciding, so its own project is not reloaded', () => {
+      project();
+      list(MINE, OTHER);
+      expect(sent).toEqual([]);
+      expect(page.engineStatus).toBe('checking');
+      engineSays(false, 'my-show');
+      expect(sent).toEqual([]);
+    });
+
+    // F1: the decision no longer depends on the order of arrival.
+    for (const order of ['list first', 'project first']) {
+      it(`loads it over an empty engine, ${order}`, () => {
+        engineSays(false, '');
+        if (order === 'list first') { list(MINE, OTHER); project(); } else { project(); list(MINE, OTHER); }
+        expect(sent).toEqual([LOAD]);
+      });
+
+      it(`loads it over another project loaded and stopped, ${order}`, () => {
+        engineSays(false, 'other');
+        if (order === 'list first') { list(MINE, OTHER); project(); } else { project(); list(MINE, OTHER); }
+        expect(sent).toEqual([LOAD]);
+      });
+    }
+
+    // F3: the path of F1, with the projectLoaded a mixer or the show sequence
+    // fires when the operator opens it later.
+    it('decides once: a later projectLoaded from a tab does not load again', () => {
+      engineSays(false, 'other');
+      project();
+      list(MINE, OTHER);
+      expect(sent).toEqual([LOAD]);
+      project();
+      expect(sent).toEqual([LOAD]);
+    });
+
+    it('a later projectLoaded does not load over a project another tab loaded meanwhile', () => {
+      engineSays(true, 'other');
+      project();
+      list(MINE, OTHER);
+      osc.running.set(false); settle();
+      project();
+      expect(sent).toEqual([]);
+    });
+
+    // F2: a list that has arrived but lacks this project.
+    it('says "checking", not "different project", when the list lacks this project', () => {
+      engineSays(true, 'other');
+      list(OTHER);
+      project();
+      expect(page.engineStatus).toBe('checking');
+      expect(sent).toEqual([]);
+    });
   });
 
-  it('fills the title and shows "running" when the list arrives last', () => {
-    osc.running.set(true); osc.loadedProject.set('my-show');
-    projects.projectLoaded.emit({ CueList: {} }); settle();
-    projects.projects.set([MINE, OTHER]); settle();
-    expect(page.project.name).toBe('My Show');
-    expect(page.engineStatus).toBe('running');
-    expect(sent).toEqual([]);
-  });
+  describe('without the engine state (realtime channel down)', () => {
+    // setup() inside each test: a fakeAsync beforeEach flushes the wait timer.
+    it('decides on what it knows after the wait', fakeAsync(() => {
+      setup();
+      project();
+      list(MINE, OTHER);
+      expect(sent).toEqual([]);
+      tick(ProjectShowComponent.ENGINE_STATE_WAIT_MS);
+      settle();
+      expect(sent).toEqual([LOAD]);
+      fixture.destroy();
+      discardPeriodicTasks();
+    }));
 
-  it('is ready after STOP when "running" arrived before the loaded project', () => {
-    osc.running.set(true);
-    projects.projectLoaded.emit({ CueList: {} }); settle();
-    projects.projects.set([MINE, OTHER]); settle();
-    osc.loadedProject.set('my-show'); settle();
-    expect(page.engineStatus).toBe('running');
-    osc.running.set(false); settle();
-    expect(page.engineStatus).toBe('ready');
-    expect(sent).toEqual([]);
-  });
-
-  it('still says so when another project really is playing', () => {
-    osc.running.set(true); osc.loadedProject.set('other');
-    projects.projectLoaded.emit({ CueList: {} }); settle();
-    projects.projects.set([MINE, OTHER]); settle();
-    expect(page.engineStatus).toBe('different-project');
-    expect(page.isProjectReady).toBeFalse();
-    expect(sent).toEqual([]);
-  });
-
-  it('is ready, without a new load, when the engine holds this project stopped', () => {
-    projects.projectLoaded.emit({ CueList: {} }); settle();
-    projects.projects.set([MINE, OTHER]); settle();
-    osc.loadedProject.set('my-show'); settle();
-    expect(page.engineStatus).toBe('ready');
-    expect(sent).toEqual([]);
-  });
-
-  it('loads nothing by itself when the list arrives late and the engine is empty', () => {
-    projects.projectLoaded.emit({ CueList: {} }); settle();
-    projects.projects.set([MINE, OTHER]); settle();
-    expect(page.project.name).toBe('My Show');
-    expect(sent).toEqual([]);
-  });
-
-  it('still loads the project when it is opened with the list already here', () => {
-    projects.projects.set([MINE, OTHER]); settle();
-    projects.projectLoaded.emit({ CueList: {} }); settle();
-    expect(sent).toEqual([{ action: 'project_ready', value: 'u1' }]);
+    it('does not reload a project the show slot already holds', fakeAsync(() => {
+      setup();
+      showProject.set({ uuid: 'u1', name: 'My Show' });
+      project();
+      list(MINE, OTHER);
+      tick(ProjectShowComponent.ENGINE_STATE_WAIT_MS);
+      settle();
+      expect(sent).toEqual([]);
+      expect(page.engineStatus).toBe('ready');
+      fixture.destroy();
+      discardPeriodicTasks();
+    }));
   });
 });
