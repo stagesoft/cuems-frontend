@@ -348,6 +348,7 @@
     "footer.powered.text": "Impulsado",
     "footer.promoted.text": "Promovido",
     "footer.financed.text": "Financiado",
+    "project.save.notReady": "El proyecto aún no está listo para guardarse. Vuelve a intentarlo en un momento.",
     "mediaCheck.title": "Medios desactualizados en «{{project}}»",
     "mediaCheck.fileChanged": "el archivo cambió",
     "mediaCheck.cues": "({{count}} cues)",
