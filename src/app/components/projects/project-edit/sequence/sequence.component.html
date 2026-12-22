@@ -65,13 +65,13 @@
           
           <button 
             class="flex flex-col items-center gap-2 p-3 rounded-lg min-w-[60] lg:min-w-0 lg:w-full lg:justify-center transition-colors border-2"
-            [class.border-tertiary]="hasProjectChanges"
-            [class.text-tertiary]="hasProjectChanges"
-            [class.border-gray-300]="!hasProjectChanges"
-            [class.text-gray-400]="!hasProjectChanges"
-            [class.cursor-not-allowed]="!hasProjectChanges"
-            [class.cursor-pointer]="hasProjectChanges"
-            [disabled]="!hasProjectChanges"
+            [class.border-tertiary]="canSave"
+            [class.text-tertiary]="canSave"
+            [class.border-gray-300]="!canSave"
+            [class.text-gray-400]="!canSave"
+            [class.cursor-not-allowed]="!canSave"
+            [class.cursor-pointer]="canSave"
+            [disabled]="!canSave"
             (click)="saveProject()">
             <app-icon icon="save" class="w-8 h-8"></app-icon>
             <span class="text-xs lg:text-sm">{{ 'project.cue.save' | translate }}</span>

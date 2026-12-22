@@ -56,6 +56,8 @@ export class MediaCheckService {
   readonly warnings = signal<MediaWarning[]>([]);
   /** Per project: the text last reported (a dismissed warning stays hidden until it changes). */
   private known = new Map<string, string>();
+  /** Projects whose stored media values a save would correct (see needsSave). */
+  private stale = signal<ReadonlySet<string>>(new Set());
 
   constructor() {
     this.ws.messages.subscribe(message => {
@@ -87,6 +89,7 @@ export class MediaCheckService {
       return;   // unchanged: no flicker, and a dismissed warning stays dismissed
     }
     this.known.set(uuid, text);
+    this.stale.update(set => new Set(set).add(uuid));
     const warning: MediaWarning = { projectUuid: uuid, title, content };
     this.warnings.update(list => {
       const at = list.findIndex(w => w.projectUuid === uuid);
@@ -99,8 +102,18 @@ export class MediaCheckService {
     this.warnings.update(list => list.filter(w => w.projectUuid !== uuid));
   }
 
+  /**
+   * True while the editor's last word on this project is that it stores
+   * out-of-date media values: saving it, with no other edit, is what corrects
+   * them. Dismissing the warning hides it but does not change this.
+   */
+  needsSave(uuid: string | null): boolean {
+    return !!uuid && this.stale().has(uuid);
+  }
+
   private clear(uuid: string): void {
     this.known.delete(uuid);
+    this.stale.update(set => new Set([...set].filter(id => id !== uuid)));
     this.warnings.update(list => list.filter(w => w.projectUuid !== uuid));
   }
 
