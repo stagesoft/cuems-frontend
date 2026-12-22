@@ -51,6 +51,15 @@ export class OscService {
   /** Loaded project name (from /engine/status/load). */
   public loadedProject = signal<string>('');
 
+  /**
+   * True once this connection has received /engine/status/load.
+   *
+   * The engine sends running and load to every client as it connects, load
+   * even when empty, so this tells "no project loaded" apart from "not told
+   * yet": loadedProject is '' in both. Cleared when the connection drops.
+   */
+  public loadStatusKnown = signal(false);
+
   /** Engine running: playing when true (from /engine/status/running). */
   public running = signal(false);
 
@@ -128,6 +137,7 @@ export class OscService {
     if (this.ws) {
       this.ws.complete();
       this.isConnected.set(false);
+      this.loadStatusKnown.set(false);
       console.log('Desconectado');
     }
   }
@@ -137,6 +147,7 @@ export class OscService {
      *  (the dump-on-reconnect will be empty). */
   private onDisconnect(): void {
     this.isConnected.set(false);
+    this.loadStatusKnown.set(false);
     this.mixerStatus.set({});
     this.engineCueNames.set({});
   }  
@@ -259,6 +270,7 @@ export class OscService {
         const loaded = String(msg.args[0] ?? '');
         if (loaded !== this.loadedProject()) this.engineCueNames.set({});
         this.loadedProject.set(loaded);
+        this.loadStatusKnown.set(true);
         break;
       }
 
