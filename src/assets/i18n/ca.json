@@ -349,6 +349,7 @@
     "footer.powered.text": "Impulsat",
     "footer.promoted.text": "Promogut",
     "footer.financed.text": "Financiado",
+    "project.save.notReady": "El projecte encara no està a punt per desar-se. Torna-ho a provar d'aquí a un moment.",
     "mediaCheck.title": "Mitjans desactualitzats a «{{project}}»",
     "mediaCheck.fileChanged": "el fitxer ha canviat",
     "mediaCheck.cues": "({{count}} cues)",

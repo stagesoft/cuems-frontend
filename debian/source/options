@@ -1,5 +1,8 @@
-# The native source tarball carries the source, never what the build makes.
-tar-ignore = node_modules
-tar-ignore = dist
-tar-ignore = .angular
-tar-ignore = out-tsc
+# The source tarball carries the source, never what the build makes.
+# The bare line keeps dpkg-source's own list (.git and the like), which any
+# pattern given here would otherwise replace.
+tar-ignore
+tar-ignore = cuems-frontend/node_modules
+tar-ignore = cuems-frontend/dist
+tar-ignore = cuems-frontend/.angular
+tar-ignore = cuems-frontend/out-tsc

@@ -24,6 +24,7 @@ import { CdkMenu, CdkMenuItem, CdkMenuTrigger } from '@angular/cdk/menu';
 import { ConfirmationDialogComponent } from '../../../ui/confirmation-dialog/confirmation-dialog.component';
 import { CanvasRegionVisualizerComponent } from '../../../ui/canvas-region-visualizer/canvas-region-visualizer.component';
 import { NotificationService } from '../../../../services/ui/notification.service';
+import { MediaCheckService } from '../../../../services/ui/media-check.service';
 import { findInvalidFadeCuesInContents, findMediaCueProblems, mediaBlockToSave, mediaResolution, MediaResolution, normalizeUiWarning, isValidFadeDurationTc, normalizeFadeDurationTc, normalizeFadeCurveType, FadeCurveType, copyToClipboard } from '../../../../core/utils';
 import { ShyModeService } from '../../../../services/ui/shy-mode-service';
 
@@ -94,6 +95,7 @@ export class ProjectEditSequenceComponent implements OnInit, OnDestroy {
   private mediaService = inject(MediaService);
   private translateService = inject(TranslateService);
   private notificationService = inject(NotificationService);
+  private mediaCheck = inject(MediaCheckService);
   public drawerService = inject(DrawerService);
   private subscription = new Subscription();
   workspace = inject(ProjectWorkspaceService);
@@ -111,6 +113,17 @@ export class ProjectEditSequenceComponent implements OnInit, OnDestroy {
   cues: CueData[] = [];
 
   hasProjectChanges = false;
+
+  /**
+   * Save is offered for an edit, and also when the editor reported that this
+   * project stores out-of-date media values. That correction is no edit here:
+   * the cue list takes durations from the library, so it already loads with
+   * the new ones and nothing differs from the baseline (1amfwm7pwej).
+   */
+  get canSave(): boolean {
+    return this.hasProjectChanges
+      || (this.mediaCheck.needsSave(this.projectUuid) && !!this.projectData && this.cues.length > 0);
+  }
 
   // Inline dropdown of action type
   openActionDropdown: number | null = null;
@@ -915,9 +928,21 @@ export class ProjectEditSequenceComponent implements OnInit, OnDestroy {
       );
       return;
     }
-    if (this.projectUuid && this.hasProjectChanges) {
+    if (this.projectUuid && this.canSave) {
       const modifiedData = this.editStateService.getProjectModifiedData(this.projectUuid);
-      
+
+      // Nothing edited, only out-of-date media values: send the cue list as it
+      // is, the editor writes the current values into it. A cue that could not
+      // be serialized (no template yet) would be lost: send nothing then.
+      if (Object.keys(modifiedData).length === 0) {
+        const sequence = this.prepareCueListForSaving();
+        if (sequence.contents?.length !== this.cues.length) {
+          this.notificationService.showError(this.translateService.instant('project.save.notReady'));
+          return;
+        }
+        modifiedData.sequence = sequence;
+      }
+
       if (modifiedData && Object.keys(modifiedData).length > 0) {
         const updatedProject = JSON.parse(JSON.stringify(this.projectData));
         
