@@ -348,6 +348,7 @@
     "footer.powered.text": "Powered",
     "footer.promoted.text": "Promoted", 
     "footer.financed.text": "Financed",
+    "project.save.notReady": "The project is not ready to be saved yet. Try again in a moment.",
     "mediaCheck.title": "Out-of-date media in “{{project}}”",
     "mediaCheck.fileChanged": "the file changed",
     "mediaCheck.cues": "({{count}} cues)",
